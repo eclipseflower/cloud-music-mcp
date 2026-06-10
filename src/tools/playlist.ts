@@ -1,7 +1,14 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { weapiPost } from '../netease/api.js';
-import { ENDPOINTS } from '../netease/endpoints.js';
+import {
+  userPlaylist,
+  likelist,
+  playlistDetail,
+  playlistCreate,
+  playlistTracksAdd,
+  playlistTracksDelete,
+  songDetail,
+} from '../netease/api.js';
 
 export function registerPlaylistTools(server: McpServer): void {
   // ---- user_playlists ----
@@ -18,11 +25,7 @@ export function registerPlaylistTools(server: McpServer): void {
       offset: z.number().min(0).default(0).describe('Pagination offset'),
     },
     async ({ limit, offset }) => {
-      const result = await weapiPost<any>(ENDPOINTS.userPlaylist, {
-        uid: 0,
-        limit,
-        offset,
-      });
+      const result = await userPlaylist({ uid: 0, limit, offset });
       if (!result.success) {
         return {
           content: [
@@ -63,11 +66,7 @@ export function registerPlaylistTools(server: McpServer): void {
       offset: z.number().min(0).default(0).describe('Pagination offset'),
     },
     async ({ limit, offset }) => {
-      const result = await weapiPost<any>(ENDPOINTS.likelist, {
-        uid: 0,
-        limit,
-        offset,
-      });
+      const result = await likelist({ uid: 0, limit, offset });
       if (!result.success) {
         return {
           content: [
@@ -92,10 +91,7 @@ export function registerPlaylistTools(server: McpServer): void {
           ],
         };
       }
-      const detailResult = await weapiPost<any>(ENDPOINTS.songDetail, {
-        c: pageIds,
-        ids: `[${pageIds}]`,
-      });
+      const detailResult = await songDetail({ ids: pageIds });
       const songs = (detailResult.data?.songs ?? []).map((s: any) => ({
         id: s.id,
         name: s.name,
@@ -124,10 +120,7 @@ export function registerPlaylistTools(server: McpServer): void {
     'Get playlist metadata and full track list',
     { playlistId: z.number().describe('Playlist ID') },
     async ({ playlistId }) => {
-      const result = await weapiPost<any>(ENDPOINTS.playlistDetail, {
-        id: playlistId,
-        n: 1000,
-      });
+      const result = await playlistDetail({ id: playlistId, s: 0 });
       if (!result.success) {
         return {
           content: [
@@ -181,7 +174,7 @@ export function registerPlaylistTools(server: McpServer): void {
         .describe('Playlist visibility'),
     },
     async ({ name, privacy }) => {
-      const result = await weapiPost<any>(ENDPOINTS.playlistCreate, {
+      const result = await playlistCreate({
         name,
         privacy: privacy === 'private' ? 10 : 0,
       });
@@ -222,11 +215,9 @@ export function registerPlaylistTools(server: McpServer): void {
         .describe('Song IDs to add or remove'),
     },
     async ({ playlistId, operation, trackIds }) => {
-      const result = await weapiPost<any>(ENDPOINTS.playlistTracks, {
-        op: operation === 'add' ? 'add' : 'del',
-        pid: playlistId,
-        trackIds: JSON.stringify(trackIds),
-      });
+      const tracksStr = JSON.stringify(trackIds);
+      const fn = operation === 'add' ? playlistTracksAdd : playlistTracksDelete;
+      const result = await fn({ pid: playlistId, tracks: tracksStr });
       if (!result.success) {
         return {
           content: [

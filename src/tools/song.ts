@@ -1,7 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { weapiPost } from '../netease/api.js';
-import { ENDPOINTS } from '../netease/endpoints.js';
+import { songUrlV1, songDetail, lyric } from '../netease/api.js';
 import type {
   SongUrlInfo,
   QualityLevel,
@@ -15,12 +14,6 @@ const QUALITY_DOWNGRADE: QualityLevel[] = [
   'higher',
   'standard',
 ];
-
-function isQualityAtOrBelow(q: QualityLevel, max: QualityLevel): boolean {
-  const idx = QUALITY_DOWNGRADE.indexOf(q);
-  const maxIdx = QUALITY_DOWNGRADE.indexOf(max);
-  return idx >= maxIdx;
-}
 
 function getBitrate(q: QualityLevel): number {
   switch (q) {
@@ -56,20 +49,22 @@ export function registerSongTools(server: McpServer): void {
 
       let lastError: string | undefined;
       for (const q of QUALITY_DOWNGRADE) {
-        if (!isQualityAtOrBelow(q, quality as QualityLevel)) continue;
+        const qIdx = QUALITY_DOWNGRADE.indexOf(q);
+        const reqIdx = QUALITY_DOWNGRADE.indexOf(quality as QualityLevel);
+        if (qIdx < reqIdx) continue;
 
-        const result = await weapiPost<any>(ENDPOINTS.songUrl, {
-          ids: `[${idStr}]`,
-          br: getBitrate(q),
+        const result = await songUrlV1({
+          id: idStr,
+          level: q,
         });
 
-        if (!result.success || !result.data?.data) {
+        if (!result.success || !result.data) {
           lastError = result.error?.message;
           continue;
         }
 
-        const data = result.data.data as any[];
-        if (!data.length || data.every((d) => !d.url)) {
+        const data = Array.isArray(result.data) ? result.data : (result.data as any).data as any[];
+        if (!data.length || data.every((d: any) => !d.url)) {
           lastError = 'No playable URL at this quality';
           continue;
         }
@@ -120,10 +115,7 @@ export function registerSongTools(server: McpServer): void {
     },
     async ({ songIds }) => {
       const idStr = songIds.join(',');
-      const result = await weapiPost<any>(ENDPOINTS.songDetail, {
-        c: idStr,
-        ids: `[${idStr}]`,
-      });
+      const result = await songDetail({ ids: idStr });
       if (!result.success) {
         return {
           content: [
@@ -163,11 +155,7 @@ export function registerSongTools(server: McpServer): void {
     'Get lyrics for a song (original + translated)',
     { songId: z.number().describe('Song ID') },
     async ({ songId }) => {
-      const result = await weapiPost<any>(ENDPOINTS.lyric, {
-        id: songId,
-        lv: -1,
-        tv: -1,
-      });
+      const result = await lyric(songId);
       if (!result.success) {
         return {
           content: [
@@ -176,13 +164,13 @@ export function registerSongTools(server: McpServer): void {
           isError: true,
         };
       }
-      const lyric: LyricData = {
+      const lyricData: LyricData = {
         lyric: result.data?.lrc?.lyric ?? '',
         tlyric: result.data?.tlyric?.lyric || undefined,
       };
       return {
         content: [
-          { type: 'text', text: JSON.stringify(lyric, null, 2) },
+          { type: 'text', text: JSON.stringify(lyricData, null, 2) },
         ],
       };
     },

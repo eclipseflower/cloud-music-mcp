@@ -1,7 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { weapiPost } from '../netease/api.js';
-import { ENDPOINTS } from '../netease/endpoints.js';
+import { recommendSongs, personalFm, fmTrash } from '../netease/api.js';
 
 export function registerRecommendTools(server: McpServer): void {
   // ---- daily_recommend ----
@@ -10,7 +9,7 @@ export function registerRecommendTools(server: McpServer): void {
     'Get daily recommended songs (refreshed once per day)',
     {},
     async () => {
-      const result = await weapiPost<any>(ENDPOINTS.dailyRecommend, {});
+      const result = await recommendSongs();
       if (!result.success) {
         return {
           content: [
@@ -20,6 +19,7 @@ export function registerRecommendTools(server: McpServer): void {
         };
       }
       const songs = (
+        result.data?.dailySongs ??
         result.data?.data?.dailySongs ??
         result.data?.recommend ??
         []
@@ -55,7 +55,7 @@ export function registerRecommendTools(server: McpServer): void {
     'Get the current/next song from personal FM (私人漫游). Returns a single song.',
     {},
     async () => {
-      const result = await weapiPost<any>(ENDPOINTS.personalFm, {});
+      const result = await personalFm();
       if (!result.success) {
         return {
           content: [
@@ -64,8 +64,8 @@ export function registerRecommendTools(server: McpServer): void {
           isError: true,
         };
       }
-      const raw = result.data?.data ?? [];
-      if (!raw.length) {
+      const raw = result.data?.data ?? result.data ?? [];
+      if (!Array.isArray(raw) || !raw.length) {
         return {
           content: [
             {
@@ -117,10 +117,7 @@ export function registerRecommendTools(server: McpServer): void {
     },
     async ({ action, songId }) => {
       if (action === 'trash') {
-        const result = await weapiPost<any>(ENDPOINTS.fmTrash, {
-          id: songId,
-          time: 25,
-        });
+        const result = await fmTrash(songId);
         if (!result.success) {
           return {
             content: [

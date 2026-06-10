@@ -1,8 +1,10 @@
 import http from 'node:http';
 import { detectPort } from './detector.js';
+import { playPause, next as mediaNext, prev as mediaPrev } from './mediakeys.js';
 import type { PlaybackState, PlaybackCommand } from '../types/index.js';
 
 let cachedPort: number | null = null;
+let httpAvailable: boolean | null = null;
 
 async function getPort(): Promise<number | null> {
   if (cachedPort) return cachedPort;
@@ -79,15 +81,65 @@ export async function getPlaybackState(): Promise<PlaybackState> {
 }
 
 export async function sendCommand(command: PlaybackCommand): Promise<void> {
-  const pathMap: Record<PlaybackCommand, string> = {
-    pause: '/player/pause',
-    resume: '/player/play',
-    next: '/player/next',
-    prev: '/player/prev',
-  };
-  await request(pathMap[command], 'POST');
+  // Try HTTP API first
+  try {
+    const pathMap: Record<PlaybackCommand, string> = {
+      pause: '/player/pause',
+      resume: '/player/play',
+      next: '/player/next',
+      prev: '/player/prev',
+    };
+    await request(pathMap[command], 'POST');
+    httpAvailable = true;
+    return;
+  } catch (_err: unknown) {
+    // If HTTP API failed and we knew it was working before, re-throw
+    const msg = (_err as Error).message;
+    if (msg === 'DESKTOP_CLIENT_NOT_FOUND') {
+      throw _err; // no desktop at all
+    }
+    if (httpAvailable === true) {
+      throw _err; // was working, now broken
+    }
+  }
+
+  // Fallback: media key simulation
+  try {
+    switch (command) {
+      case 'pause':
+      case 'resume':
+        playPause();
+        break;
+      case 'next':
+        mediaNext();
+        break;
+      case 'prev':
+        mediaPrev();
+        break;
+    }
+    httpAvailable = false;
+  } catch (err: unknown) {
+    throw new Error(
+      `No playback control method available: ${(err as Error).message}`,
+    );
+  }
 }
 
 export async function playSong(songId: number): Promise<void> {
-  await request(`/player/play?id=${songId}`, 'POST');
+  // Try HTTP API first
+  try {
+    await request(`/player/play?id=${songId}`, 'POST');
+    httpAvailable = true;
+    return;
+  } catch (_err: unknown) {
+    const msg = (_err as Error).message;
+    if (msg === 'DESKTOP_CLIENT_NOT_FOUND' || httpAvailable === true) {
+      throw _err;
+    }
+  }
+
+  // No media-key equivalent for "play specific song"
+  throw new Error(
+    'Cannot play a specific song via media keys. Please ensure the desktop client HTTP API is accessible, or play the song manually.',
+  );
 }

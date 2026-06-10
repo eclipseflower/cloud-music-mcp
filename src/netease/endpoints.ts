@@ -1,29 +1,29 @@
 export const ENDPOINTS = {
   // Login
-  qrKey:        '/login/qr/key',
-  qrCreate:     '/login/qr/create',
-  qrCheck:      '/login/qr/check',
-  loginStatus:  '/login/status',
+  qrKey:        '/weapi/login/qr/key',
+  qrCreate:     '/weapi/login/qr/create',
+  qrCheck:      '/weapi/login/qr/check',
+  loginStatus:  '/weapi/login/status',
   // Search
-  search:       '/cloudsearch',
+  search:       '/weapi/cloudsearch',
   // Playlist
-  userPlaylist:    '/user/playlist',
-  playlistDetail:  '/playlist/detail',
-  playlistCreate:  '/playlist/create',
-  playlistTracks:  '/playlist/tracks',
-  likelist:        '/likelist',
+  userPlaylist:    '/weapi/user/playlist',
+  playlistDetail:  '/weapi/playlist/detail',
+  playlistCreate:  '/weapi/playlist/create',
+  playlistTracks:  '/weapi/playlist/tracks',
+  likelist:        '/weapi/likelist',
   // Recommend
-  dailyRecommend: '/recommend/songs',
-  personalFm:     '/personal_fm',
-  fmTrash:        '/fm_trash',
+  dailyRecommend: '/weapi/recommend/songs',
+  personalFm:     '/weapi/personal_fm',
+  fmTrash:        '/weapi/fm_trash',
   // Song
-  songUrl:    '/song/url/v1',
-  songDetail: '/song/detail',
-  lyric:      '/lyric',
+  songUrl:    '/weapi/song/url/v1',
+  songDetail: '/weapi/song/detail',
+  lyric:      '/weapi/lyric',
   // Comment
-  comment:    '/comment/new',
+  comment:    '/weapi/comment/new',
   // User
-  userAccount: '/user/account',
+  userAccount: '/weapi/user/account',
   // Recent
-  recentPlay: '/record/recent/song',
+  recentPlay: '/weapi/record/recent/song',
 } as const;

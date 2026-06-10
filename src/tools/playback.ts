@@ -5,8 +5,7 @@ import {
   sendCommand,
   playSong,
 } from '../desktop/client.js';
-import { weapiPost } from '../netease/api.js';
-import { ENDPOINTS } from '../netease/endpoints.js';
+import { recordRecentSong } from '../netease/api.js';
 
 export function registerPlaybackTools(server: McpServer): void {
   // ---- playback_state ----
@@ -110,10 +109,7 @@ export function registerPlaybackTools(server: McpServer): void {
         .describe('Number of items'),
     },
     async ({ limit }) => {
-      const result = await weapiPost<any>(ENDPOINTS.recentPlay, {
-        limit,
-        type: 1,
-      });
+      const result = await recordRecentSong({ limit });
       if (!result.success) {
         return {
           content: [
@@ -122,7 +118,7 @@ export function registerPlaybackTools(server: McpServer): void {
           isError: true,
         };
       }
-      const items = (result.data?.data?.list ?? []).map((item: any) => {
+      const items = (result.data?.data?.list ?? result.data?.list ?? []).map((item: any) => {
         const data = item.data ?? item;
         return {
           id: data.id,
@@ -130,7 +126,7 @@ export function registerPlaybackTools(server: McpServer): void {
           type: 'song' as const,
           artist: data.artists
             ? data.artists.map((a: any) => a.name).join('/')
-            : undefined,
+            : data.ar?.map((a: any) => a.name).join('/'),
           coverUrl: data.album?.picUrl ?? data.al?.picUrl,
           playedAt: new Date(item.playTime ?? item.time).toISOString(),
         };

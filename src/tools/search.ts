@@ -1,7 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { weapiPost } from '../netease/api.js';
-import { ENDPOINTS } from '../netease/endpoints.js';
+import { search as searchApi } from '../netease/api.js';
 import type { SearchResponse } from '../types/index.js';
 
 const SEARCH_TYPE_MAP: Record<string, number> = {
@@ -32,8 +31,8 @@ export function registerSearchTools(server: McpServer): void {
     },
     async ({ keywords, type, limit, offset }) => {
       const typeNum = SEARCH_TYPE_MAP[type] ?? 1;
-      const result = await weapiPost<any>(ENDPOINTS.search, {
-        s: keywords,
+      const result = await searchApi({
+        keywords,
         type: typeNum,
         limit,
         offset,

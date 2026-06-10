@@ -1,7 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { weapiPost } from '../netease/api.js';
-import { ENDPOINTS } from '../netease/endpoints.js';
+import { comment } from '../netease/api.js';
 
 const COMMENT_TYPE_MAP: Record<string, number> = {
   song: 0,
@@ -48,12 +47,11 @@ export function registerCommentTools(server: McpServer): void {
     },
     async ({ type, resourceId, limit, offset }) => {
       const typeNum = COMMENT_TYPE_MAP[type] ?? 0;
-      const result = await weapiPost<any>(ENDPOINTS.comment, {
-        rid: resourceId,
+      const result = await comment({
+        id: resourceId,
         type: typeNum,
-        limit,
-        offset,
-        needHot: 'true',
+        pageSize: limit,
+        pageNo: Math.floor(offset / limit) + 1,
       });
 
       if (!result.success) {
