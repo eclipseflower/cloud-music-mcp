@@ -21,12 +21,6 @@ function killMpv(): void {
     try { mpvProcess.kill(); } catch {}
     mpvProcess = null;
   }
-  // Also kill any orphan mpv processes
-  try {
-    if (process.platform === 'win32') {
-      execSync('taskkill /f /im mpv.exe 2>nul', { stdio: 'ignore' });
-    }
-  } catch {}
 }
 
 // ---- Playback control (media keys, works with any media player) ----
@@ -79,13 +73,10 @@ export async function playSong(songId: number): Promise<{
   mpvProcess = spawn('mpv', [
     '--no-video',
     '--really-quiet',
-    '--input-ipc-server=\\\\.\\pipe\\cmcp-mpv',
     playUrl,
   ], {
-    detached: true,
     stdio: 'ignore',
   });
-  mpvProcess.unref();
 
   currentTrack = {
     id: song.id,
