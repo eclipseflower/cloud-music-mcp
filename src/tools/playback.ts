@@ -1,11 +1,11 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { execSync } from 'node:child_process';
 import {
   getPlaybackState,
   sendCommand,
-  playSong,
 } from '../desktop/client.js';
-import { recordRecentSong } from '../netease/api.js';
+import { songUrlV1, songDetail, recordRecentSong } from '../netease/api.js';
 
 export function registerPlaybackTools(server: McpServer): void {
   // ---- playback_state ----
@@ -26,10 +26,16 @@ export function registerPlaybackTools(server: McpServer): void {
           content: [
             {
               type: 'text',
-              text: `Desktop client not available: ${(err as Error).message}`,
+              text: JSON.stringify(
+                {
+                  playing: false,
+                  message: `Desktop client not available: ${(err as Error).message}`,
+                },
+                null,
+                2,
+              ),
             },
           ],
-          isError: true,
         };
       }
     },
@@ -72,14 +78,63 @@ export function registerPlaybackTools(server: McpServer): void {
   // ---- play_song ----
   server.tool(
     'play_song',
-    'Play a specific song on the Netease desktop client',
+    'Play a specific song by opening it in the system browser',
     { songId: z.number().describe('Song ID to play') },
     async ({ songId }) => {
       try {
-        await playSong(songId);
+        // Get song info for the response message
+        const detail = await songDetail({ ids: String(songId) });
+        const song = detail.success && detail.data?.songs?.[0];
+        const songName = song
+          ? `${song.name} - ${(song.ar || []).map((a: any) => a.name).join('/')}`
+          : `Song ${songId}`;
+
+        // Get playable URL
+        const urlResult = await songUrlV1({ id: String(songId), level: 'exhigh' });
+        if (!urlResult.success || !urlResult.data) {
+          return {
+            content: [
+              {
+                type: 'text',
+                text: `Failed to get playable URL for song ${songId}: ${urlResult.error?.message || 'No URL available'}`,
+              },
+            ],
+            isError: true,
+          };
+        }
+
+        // songUrlV1 returns an array (from song_url module) or an object with data array
+        const urlData = Array.isArray(urlResult.data) ? urlResult.data : (urlResult.data as any).data;
+        const urlItem = Array.isArray(urlData) ? urlData[0] : null;
+        const playUrl = urlItem?.url;
+
+        if (!playUrl) {
+          return {
+            content: [
+              {
+                type: 'text',
+                text: `Song ${songName} is not playable (may require VIP or is unavailable).`,
+              },
+            ],
+            isError: true,
+          };
+        }
+
+        // Open in system browser
+        if (process.platform === 'win32') {
+          execSync(`start "" "${playUrl}"`, { shell: 'cmd.exe', stdio: 'ignore' });
+        } else if (process.platform === 'darwin') {
+          execSync(`open "${playUrl}"`, { stdio: 'ignore' });
+        } else {
+          execSync(`xdg-open "${playUrl}"`, { stdio: 'ignore' });
+        }
+
         return {
           content: [
-            { type: 'text', text: `Playing song ${songId}` },
+            {
+              type: 'text',
+              text: `Now playing: ${songName}\n\nOpened in browser. Use playback_control (pause/resume/next/prev) to control the desktop client if it's running.`,
+            },
           ],
         };
       } catch (err: unknown) {
