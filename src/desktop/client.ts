@@ -1,145 +1,135 @@
-import http from 'node:http';
+import { execSync, spawn, type ChildProcess } from 'node:child_process';
 import { detectPort } from './detector.js';
 import { playPause, next as mediaNext, prev as mediaPrev } from './mediakeys.js';
+import { songUrlV1, songDetail } from '../netease/api.js';
 import type { PlaybackState, PlaybackCommand } from '../types/index.js';
 
-let cachedPort: number | null = null;
-let httpAvailable: boolean | null = null;
+// ---- mpv process management ----
+let mpvProcess: ChildProcess | null = null;
+let currentTrack: { id: number; name: string; artist: string } | null = null;
+let currentProgress = 0;
+let currentDuration = 0;
 
-async function getPort(): Promise<number | null> {
-  if (cachedPort) return cachedPort;
-  cachedPort = await detectPort();
-  return cachedPort;
+function findMpv(): boolean {
+  if (mpvProcess && mpvProcess.exitCode === null) return true;
+  mpvProcess = null;
+  return false;
 }
 
-function request<T>(path: string, method = 'GET'): Promise<T> {
-  return new Promise(async (resolve, reject) => {
-    const port = await getPort();
-    if (!port) {
-      reject(new Error('DESKTOP_CLIENT_NOT_FOUND'));
-      return;
-    }
-
-    const req = http.request(
-      {
-        hostname: '127.0.0.1',
-        port,
-        path,
-        method,
-        timeout: 3000,
-      },
-      (res) => {
-        let body = '';
-        res.on('data', (chunk) => (body += chunk));
-        res.on('end', () => {
-          try {
-            resolve(JSON.parse(body) as T);
-          } catch {
-            reject(
-              new Error(
-                `Failed to parse desktop client response: ${body.slice(0, 200)}`,
-              ),
-            );
-          }
-        });
-      },
-    );
-    req.on('error', (err) =>
-      reject(new Error(`Desktop client error: ${err.message}`)),
-    );
-    req.on('timeout', () => {
-      req.destroy();
-      reject(new Error('Desktop client request timeout'));
-    });
-    req.end();
-  });
-}
-
-export async function getPlaybackState(): Promise<PlaybackState> {
-  try {
-    const data = await request<any>('/player');
-    return {
-      playing: data.playing ?? data.status === 'playing',
-      song: data.track
-        ? {
-            id: data.track.id,
-            name: data.track.name,
-            artist: data.track.artist,
-          }
-        : undefined,
-      progress: data.progress ?? 0,
-      duration: data.duration ?? 0,
-      volume: data.volume ?? 0,
-    };
-  } catch (err: unknown) {
-    const msg = (err as Error).message;
-    if (msg === 'DESKTOP_CLIENT_NOT_FOUND') {
-      return { playing: false, progress: 0, duration: 0, volume: 0 };
-    }
-    throw err;
+function killMpv(): void {
+  if (mpvProcess) {
+    try { mpvProcess.kill(); } catch {}
+    mpvProcess = null;
   }
+  // Also kill any orphan mpv processes
+  try {
+    if (process.platform === 'win32') {
+      execSync('taskkill /f /im mpv.exe 2>nul', { stdio: 'ignore' });
+    }
+  } catch {}
 }
 
+// ---- Playback control (media keys, works with any media player) ----
 export async function sendCommand(command: PlaybackCommand): Promise<void> {
-  // Try HTTP API first
-  try {
-    const pathMap: Record<PlaybackCommand, string> = {
-      pause: '/player/pause',
-      resume: '/player/play',
-      next: '/player/next',
-      prev: '/player/prev',
-    };
-    await request(pathMap[command], 'POST');
-    httpAvailable = true;
-    return;
-  } catch (_err: unknown) {
-    // If HTTP API failed and we knew it was working before, re-throw
-    const msg = (_err as Error).message;
-    if (msg === 'DESKTOP_CLIENT_NOT_FOUND') {
-      throw _err; // no desktop at all
-    }
-    if (httpAvailable === true) {
-      throw _err; // was working, now broken
-    }
-  }
-
-  // Fallback: media key simulation
-  try {
-    switch (command) {
-      case 'pause':
-      case 'resume':
-        playPause();
-        break;
-      case 'next':
-        mediaNext();
-        break;
-      case 'prev':
-        mediaPrev();
-        break;
-    }
-    httpAvailable = false;
-  } catch (err: unknown) {
-    throw new Error(
-      `No playback control method available: ${(err as Error).message}`,
-    );
+  switch (command) {
+    case 'pause':
+    case 'resume':
+      playPause();
+      break;
+    case 'next':
+      mediaNext();
+      break;
+    case 'prev':
+      mediaPrev();
+      break;
   }
 }
 
-export async function playSong(songId: number): Promise<void> {
-  // Try HTTP API first
-  try {
-    await request(`/player/play?id=${songId}`, 'POST');
-    httpAvailable = true;
-    return;
-  } catch (_err: unknown) {
-    const msg = (_err as Error).message;
-    if (msg === 'DESKTOP_CLIENT_NOT_FOUND' || httpAvailable === true) {
-      throw _err;
-    }
+// ---- Play song via mpv ----
+export async function playSong(songId: number): Promise<{
+  songName: string;
+  method: 'mpv' | 'desktop';
+}> {
+  // Get song info
+  const detail = await songDetail({ ids: String(songId) });
+  if (!detail.success || !detail.data?.songs?.length) {
+    throw new Error(`Song ${songId} not found`);
+  }
+  const song = detail.data.songs[0];
+  const songName = `${song.name} - ${(song.ar || []).map((a: any) => a.name).join('/')}`;
+
+  // Get playable URL
+  const urlResult = await songUrlV1({ id: String(songId), level: 'exhigh' });
+  if (!urlResult.success || !urlResult.data) {
+    throw new Error(`No playable URL for ${songName}: ${urlResult.error?.message || 'unavailable'}`);
   }
 
-  // No media-key equivalent for "play specific song"
-  throw new Error(
-    'Cannot play a specific song via media keys. Please ensure the desktop client HTTP API is accessible, or play the song manually.',
-  );
+  const urlData = Array.isArray(urlResult.data) ? urlResult.data : (urlResult.data as any).data;
+  const urlItem = Array.isArray(urlData) ? urlData[0] : null;
+  const playUrl = urlItem?.url;
+
+  if (!playUrl) {
+    throw new Error(`${songName} is not playable (may require VIP or is unavailable)`);
+  }
+
+  // Kill existing mpv and start new one
+  killMpv();
+
+  // Spawn mpv in background
+  mpvProcess = spawn('mpv', [
+    '--no-video',
+    '--really-quiet',
+    '--input-ipc-server=\\\\.\\pipe\\cmcp-mpv',
+    playUrl,
+  ], {
+    detached: true,
+    stdio: 'ignore',
+  });
+  mpvProcess.unref();
+
+  currentTrack = {
+    id: song.id,
+    name: song.name,
+    artist: (song.ar || []).map((a: any) => a.name).join('/'),
+  };
+  currentDuration = song.dt || 0;
+  currentProgress = 0;
+
+  return { songName, method: 'mpv' };
+}
+
+// ---- Playback state ----
+export async function getPlaybackState(): Promise<PlaybackState> {
+  const mpvAlive = findMpv();
+
+  if (mpvAlive && currentTrack) {
+    return {
+      playing: true,
+      song: currentTrack,
+      progress: currentProgress,
+      duration: currentDuration,
+      volume: 0,
+    };
+  }
+
+  // Fallback: try desktop client
+  try {
+    const port = await detectPort();
+    if (port) {
+      // Desktop client is running but we can't read state
+      return {
+        playing: true, // assume playing since client is running
+        progress: 0,
+        duration: 0,
+        volume: 0,
+      };
+    }
+  } catch {}
+
+  return {
+    playing: false,
+    progress: 0,
+    duration: 0,
+    volume: 0,
+  };
 }
