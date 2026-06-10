@@ -12,13 +12,9 @@ let currentDuration = 0;
 
 function findMpv(): boolean {
   if (mpvProcess) {
-    // Check if process is still alive
-    try {
-      process.kill(mpvProcess.pid!, 0);
-      return true;
-    } catch {
-      mpvProcess = null;
-    }
+    // On Windows, exitCode is null while running, set to number when exited
+    if (mpvProcess.exitCode === null) return true;
+    mpvProcess = null;
   }
   return false;
 }
