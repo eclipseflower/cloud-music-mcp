@@ -1,6 +1,35 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { recommendSongs, personalFm, fmTrash } from '../netease/api.js';
+import { recommendSongs, personalFm, fmTrash, fmLike } from '../netease/api.js';
+import { startFmMode } from '../desktop/fm.js';
+
+/** Parse a raw FM song from the API response into a clean shape */
+function parseFmSong(s: any) {
+  return {
+    id: s.id,
+    name: s.name,
+    artists: (s.artists ?? s.ar ?? []).map((a: any) => ({
+      id: a.id,
+      name: a.name,
+    })),
+    album: {
+      id: s.album?.id ?? s.al?.id ?? 0,
+      name: s.album?.name ?? s.al?.name ?? '',
+      coverUrl: s.album?.picUrl ?? s.al?.picUrl ?? '',
+    },
+    duration: s.duration ?? s.dt ?? 0,
+    reason: s.reason ?? undefined,
+  };
+}
+
+/** Fetch one FM song from the API and parse it */
+async function fetchFmSong() {
+  const result = await personalFm();
+  if (!result.success) return { error: result.error?.message ?? 'Unknown error' };
+  const raw = result.data?.data ?? result.data ?? [];
+  if (!Array.isArray(raw) || !raw.length) return { error: 'No FM songs available' };
+  return { song: parseFmSong(raw[0]) };
+}
 
 export function registerRecommendTools(server: McpServer): void {
   // ---- daily_recommend ----
@@ -55,49 +84,44 @@ export function registerRecommendTools(server: McpServer): void {
     'Get the current/next song from personal FM (私人漫游). Returns a single song.',
     {},
     async () => {
-      const result = await personalFm();
-      if (!result.success) {
+      const fm = await fetchFmSong();
+      if (fm.error) {
         return {
-          content: [
-            { type: 'text', text: `Failed: ${result.error?.message}` },
-          ],
+          content: [{ type: 'text', text: `Failed: ${fm.error}` }],
           isError: true,
         };
       }
-      const raw = result.data?.data ?? result.data ?? [];
-      if (!Array.isArray(raw) || !raw.length) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify(
-                { song: null, message: 'No FM songs available' },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
-      }
-      const s = raw[0];
-      const song = {
-        id: s.id,
-        name: s.name,
-        artists: (s.artists ?? s.ar ?? []).map((a: any) => ({
-          id: a.id,
-          name: a.name,
-        })),
-        album: {
-          id: s.album?.id ?? s.al?.id ?? 0,
-          name: s.album?.name ?? s.al?.name ?? '',
-          coverUrl: s.album?.picUrl ?? s.al?.picUrl ?? '',
-        },
-        duration: s.duration ?? s.dt ?? 0,
-        reason: s.reason ?? undefined,
-      };
       return {
         content: [
-          { type: 'text', text: JSON.stringify(song, null, 2) },
+          { type: 'text', text: JSON.stringify(fm.song, null, 2) },
+        ],
+      };
+    },
+  );
+
+  // ---- play_fm ----
+  server.tool(
+    'play_fm',
+    'Start playing personal FM radio. Restarts the desktop client with debug mode and clicks the 私人漫游 button to enter FM mode.',
+    {},
+    async () => {
+      const result = await startFmMode();
+      if (!result.success) {
+        return {
+          content: [{ type: 'text', text: `Failed: ${result.message}` }],
+          isError: true,
+        };
+      }
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              { success: true, message: result.message },
+              null,
+              2,
+            ),
+          },
         ],
       };
     },
@@ -116,29 +140,43 @@ export function registerRecommendTools(server: McpServer): void {
         .describe('The song ID from personal_fm response'),
     },
     async ({ action, songId }) => {
-      if (action === 'trash') {
+      if (action === 'like') {
+        const result = await fmLike(songId, true);
+        if (!result.success) {
+          return {
+            content: [
+              { type: 'text', text: `Failed to like: ${result.error?.message}` },
+            ],
+            isError: true,
+          };
+        }
+      } else if (action === 'dislike') {
+        const result = await fmLike(songId, false);
+        if (!result.success) {
+          return {
+            content: [
+              { type: 'text', text: `Failed to dislike: ${result.error?.message}` },
+            ],
+            isError: true,
+          };
+        }
+      } else if (action === 'trash') {
         const result = await fmTrash(songId);
         if (!result.success) {
           return {
             content: [
-              {
-                type: 'text',
-                text: `Failed: ${result.error?.message}`,
-              },
+              { type: 'text', text: `Failed: ${result.error?.message}` },
             ],
             isError: true,
           };
         }
       }
+      // skip: no API call needed — desktop client handles FM song transitions
       return {
         content: [
           {
             type: 'text',
-            text: JSON.stringify(
-              { success: true, action, songId },
-              null,
-              2,
-            ),
+            text: JSON.stringify({ success: true, action, songId }, null, 2),
           },
         ],
       };

@@ -13,9 +13,10 @@ export const ENDPOINTS = {
   playlistTracks:  '/weapi/playlist/tracks',
   likelist:        '/weapi/likelist',
   // Recommend
-  dailyRecommend: '/weapi/recommend/songs',
-  personalFm:     '/weapi/personal_fm',
-  fmTrash:        '/weapi/fm_trash',
+  dailyRecommend: '/api/v3/discovery/recommend/songs',
+  personalFm:     '/api/v1/radio/get',
+  fmLike:         '/api/radio/like',
+  fmTrash:        '/api/radio/trash/add',
   // Song
   songUrl:    '/weapi/song/url/v1',
   songDetail: '/weapi/song/detail',

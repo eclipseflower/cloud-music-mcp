@@ -199,6 +199,12 @@ export async function fmTrash(songId: number): Promise<ApiResult<any>> {
   return mapPackageResponse(resp);
 }
 
+export async function fmLike(songId: number, like: boolean): Promise<ApiResult<any>> {
+  const api = await getApi();
+  const resp = await api.like({ id: songId, like, alg: 'itembased', time: 3 });
+  return mapPackageResponse(resp);
+}
+
 // ---- Song ----
 
 export async function songUrlV1(params: {
